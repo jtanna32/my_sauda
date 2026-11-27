@@ -19,7 +19,11 @@ Sauda sauda({
   double? sellerRate = 4,
   String rate = '2500',
   DateTime? date,
+  String? third,
+  double thirdRate = 0,
 }) {
+  // The amounts saved on a sauda are quantity in quintals x each side's rate.
+  final quintals = BillCalculator.toQuintals(quantity, unit);
   return Sauda(
     id: id,
     userId: 'u',
@@ -34,11 +38,14 @@ Sauda sauda({
     buyerPartyId: buyer,
     buyerPartyName: 'Buyer $buyer',
     buyerBrokerageRate: buyerRate,
-    buyerSideBrokerage: 0,
+    buyerSideBrokerage: (buyerRate ?? 0) * quintals,
     sellerPartyId: seller,
     sellerPartyName: 'Seller $seller',
     sellerBrokerageRate: sellerRate,
-    sellerSideBrokerage: 0,
+    sellerSideBrokerage: (sellerRate ?? 0) * quintals,
+    thirdPartyId: third,
+    thirdPartyName: third == null ? null : 'Third $third',
+    thirdPartySideBrokerage: thirdRate * quintals,
     sendToParties: false,
     createdAt: DateTime(2026, 1, 10),
   );
@@ -308,6 +315,202 @@ void main() {
       final pages =
           RegExp('/Type */Page[^s]').allMatches(String.fromCharCodes(pdf));
       expect(pages.length, 3);
+    });
+  });
+
+  group('third party', () {
+    final both = {BillSide.buyer, BillSide.seller};
+    // 25 tons = 250 quintals; the third party's saved amount is 250 x Rs4 = Rs1,000.
+    final thirdSauda = sauda(
+      id: 't',
+      buyer: 'A',
+      seller: 'B',
+      buyerRate: 0,
+      sellerRate: 0,
+      third: 'T',
+      thirdRate: 4,
+    );
+
+    test('the buyer row is 0 on purpose and names the third party', () {
+      final row = BillLine.fromSauda(thirdSauda, BillSide.buyer);
+      expect(row.brokerageAmount, 0);
+      expect(row.isCoveredByThirdParty, isTrue);
+      expect(row.hasRateWarning, isFalse);
+      expect(row.thirdPartyName, 'Third T');
+      expect(row.partiesSummary, 'Seller: Seller B · Third Party: Third T');
+    });
+
+    test('the third party row carries the saved brokerage', () {
+      final row = BillLine.fromSauda(thirdSauda, BillSide.third);
+      expect(row.brokerageAmount, 1000);
+      expect(row.brokerageRatePerQuintal, 4);
+      expect(row.buyerName, 'Buyer A');
+      expect(row.sellerName, 'Seller B');
+      expect(row.thirdPartyName, 'Third T');
+      expect(row.hasRateWarning, isFalse);
+      expect(row.partiesSummary, 'Buyer: Buyer A · Seller: Seller B');
+    });
+
+    test('a normal sauda without a third party still warns on a 0 rate', () {
+      final row = BillLine.fromSauda(sauda(buyerRate: null), BillSide.buyer);
+      expect(row.isCoveredByThirdParty, isFalse);
+      expect(row.hasRateWarning, isTrue);
+    });
+
+    test('only the third party matches the third role', () {
+      final all = [
+        thirdSauda,
+        sauda(id: 'n', buyer: 'T', seller: 'B'),
+      ];
+      expect(
+        matchSaudas(all, partyId: 'T', sides: {BillSide.third})
+            .map((s) => s.id),
+        ['t'],
+      );
+      expect(
+        matchSaudas(all, partyId: 'T', sides: both).map((s) => s.id),
+        ['n'],
+      );
+      expect(matchSaudas(all, partyId: 'A', sides: {BillSide.third}), isEmpty);
+    });
+
+    test('rows keep the saved amount even when the rate does not divide evenly',
+        () {
+      final s = sauda(
+        quantity: 25.25,
+        buyerRate: 3.33,
+      );
+      final row = BillLine.fromSauda(s, BillSide.buyer);
+      expect(row.brokerageAmount, s.buyerSideBrokerage);
+      expect(row.brokerageRatePerQuintal, closeTo(3.33, 1e-9));
+      expect(row.withRate(5).brokerageAmount,
+          BillCalculator.round2(row.quantityQuintals * 5));
+    });
+
+    test('a third-party bill is recognised from its rows', () {
+      Bill billOf(BillSide side, Sauda s) => Bill.create(
+            userId: 'u1',
+            partyId: 'P',
+            partyName: 'Party P',
+            partyCode: 'PP',
+            firm: const BillFirm(name: 'Jeet Consultancy'),
+            billDate: DateTime(2026, 2, 1),
+            lines: [BillLine.fromSauda(s, side)],
+          );
+      expect(billOf(BillSide.third, thirdSauda).isThirdPartyBill, isTrue);
+      expect(billOf(BillSide.buyer, thirdSauda).isThirdPartyBill, isFalse);
+    });
+
+    test('third party names survive the JSON round trip', () {
+      final bill = Bill.create(
+        userId: 'u1',
+        partyId: 'T',
+        partyName: 'Third T',
+        partyCode: 'TT',
+        firm: const BillFirm(name: 'Jeet Consultancy'),
+        billDate: DateTime(2026, 2, 1),
+        lines: [BillLine.fromSauda(thirdSauda, BillSide.third)],
+      );
+      final restored = Bill.fromJson(bill.toJson());
+      expect(restored.isThirdPartyBill, isTrue);
+      expect(restored.lines.first.buyerName, 'Buyer A');
+      expect(restored.lines.first.thirdPartyName, 'Third T');
+      expect(restored.totals.totalBrokerage, 1000);
+    });
+
+    test('bills saved before the names were stored still print correctly', () {
+      final json = makeBill('BILL-0001', BillSide.seller).toJson();
+      for (final line in json['lines'] as List) {
+        (line as Map<String, dynamic>)
+          ..remove('buyer_name')
+          ..remove('seller_name')
+          ..remove('third_party_name');
+      }
+      final row = Bill.fromJson(json).lines.first;
+      expect(row.sellerName, 'Party A');
+      expect(row.buyerName, row.counterParty);
+      expect(row.thirdPartyName, '');
+    });
+
+    test('the Third Party column exists only on a third-party bill', () {
+      Bill billWith(BillSide side) => Bill.create(
+            userId: 'u1',
+            partyId: 'P',
+            partyName: 'Party P',
+            partyCode: 'PP',
+            firm: const BillFirm(name: 'Jeet Consultancy'),
+            billDate: DateTime(2026, 2, 1),
+            lines: [BillLine.fromSauda(thirdSauda, side)],
+          );
+      double total(List<BillPdfColumn> c) =>
+          c.fold(0, (a, col) => a + col.width);
+
+      final normal = pdfColumnsFor(billWith(BillSide.buyer));
+      final third = pdfColumnsFor(billWith(BillSide.third));
+
+      expect(normal.map((c) => c.header), isNot(contains('Third Party')));
+      expect(normal, hasLength(9));
+      expect(total(normal), 545);
+
+      expect(third.map((c) => c.header), contains('Third Party'));
+      expect(third, hasLength(10));
+      expect(total(third), 545);
+      final row = third.firstWhere((c) => c.key == 'thirdParty').value(
+          billWith(BillSide.third).lines.first, billWith(BillSide.third), 1);
+      expect(row, 'Third T');
+    });
+
+    test('a third-party bill builds a PDF', () async {
+      final bill = Bill.create(
+        userId: 'u1',
+        partyId: 'T',
+        partyName: 'Third T',
+        partyCode: 'TT',
+        firm: const BillFirm(name: 'Jeet Consultancy'),
+        billDate: DateTime(2026, 2, 1),
+        lines: [BillLine.fromSauda(thirdSauda, BillSide.third)],
+      );
+      final pdf = await BillPdfService().build(bill);
+      expect(String.fromCharCodes(pdf.take(4)), '%PDF');
+    });
+
+    test('the sauda embed carries the third party', () {
+      final s = Sauda.fromJson({
+        'id': 's',
+        'user_id': 'u',
+        'sauda_number': 'S-1',
+        'sauda_date': '2026-01-10',
+        'item_id': 'i',
+        'quantity': 1,
+        'unit_id': 'un',
+        'rate_per_quintal': '100',
+        'buyer_party_id': 'A',
+        'buyer_side_brokerage': 0,
+        'seller_party_id': 'B',
+        'seller_side_brokerage': 0,
+        'third_party_id': 'T',
+        'third_party_side_brokerage': 1000,
+        'third_party': {
+          'party_name': 'Third T',
+          'pan_gstin': '27AAACT1234A1Z5',
+          'brokerage_rate': 4,
+          'city': 'Surat',
+          'state': 'Gujarat',
+        },
+        'created_at': '2026-01-10T00:00:00Z',
+      });
+      expect(s.hasThirdParty, isTrue);
+      expect(s.thirdPartyName, 'Third T');
+      expect(s.thirdPartyGstin, '27AAACT1234A1Z5');
+      expect(s.thirdPartyBrokerageRate, 4);
+      expect(s.thirdPartySideBrokerage, 1000);
+      expect(s.thirdPartyCity, 'Surat');
+    });
+
+    test('a sauda without a third party has none', () {
+      final s = sauda();
+      expect(s.hasThirdParty, isFalse);
+      expect(s.thirdPartySideBrokerage, 0);
     });
   });
 

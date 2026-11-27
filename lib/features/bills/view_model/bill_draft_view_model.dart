@@ -20,6 +20,9 @@ final billDraftViewModelProvider =
 class BillDraftState {
   final Party? party;
   final Set<BillSide> sides;
+  // True when the party has been a sauda's third party: the bill is then the third-party kind.
+  final bool isThirdPartyBill;
+  final bool isDetecting;
   final DateTimeRange? dateRange;
   final bool isGenerating;
   final bool isPrinting;
@@ -30,6 +33,8 @@ class BillDraftState {
   const BillDraftState({
     this.party,
     this.sides = const {BillSide.buyer, BillSide.seller},
+    this.isThirdPartyBill = false,
+    this.isDetecting = false,
     this.dateRange,
     this.isGenerating = false,
     this.isPrinting = false,
@@ -38,7 +43,11 @@ class BillDraftState {
     this.errorMessage,
   });
 
-  bool get canGenerate => party != null && sides.isNotEmpty && !isGenerating;
+  Set<BillSide> get effectiveSides =>
+      isThirdPartyBill ? const {BillSide.third} : sides;
+
+  bool get canGenerate =>
+      party != null && sides.isNotEmpty && !isGenerating && !isDetecting;
 
   bool get canPrint => lines.isNotEmpty && !isPrinting;
 
@@ -52,6 +61,8 @@ class BillDraftState {
   BillDraftState copyWith({
     Party? party,
     Set<BillSide>? sides,
+    bool? isThirdPartyBill,
+    bool? isDetecting,
     DateTimeRange? dateRange,
     bool clearDateRange = false,
     bool? isGenerating,
@@ -63,6 +74,8 @@ class BillDraftState {
     return BillDraftState(
       party: party ?? this.party,
       sides: sides ?? this.sides,
+      isThirdPartyBill: isThirdPartyBill ?? this.isThirdPartyBill,
+      isDetecting: isDetecting ?? this.isDetecting,
       dateRange: clearDateRange ? null : (dateRange ?? this.dateRange),
       isGenerating: isGenerating ?? this.isGenerating,
       isPrinting: isPrinting ?? this.isPrinting,
@@ -84,14 +97,31 @@ class BillDraftViewModel extends StateNotifier<BillDraftState> {
   final Ref _ref;
   BillDraftViewModel(this._ref) : super(const BillDraftState());
 
-  void setParty(Party party) => state = state.copyWith(party: party);
+  // Picking a party that was added as a third party on any sauda switches to the third-party bill.
+  Future<void> setParty(Party party) async {
+    state = state.copyWith(
+      party: party,
+      isThirdPartyBill: false,
+      isDetecting: true,
+    );
+
+    final saudasVm = _ref.read(saudasViewModelProvider.notifier);
+    await saudasVm.loadSaudas();
+    if (state.party?.id != party.id) return;
+
+    final all = _ref.read(saudasViewModelProvider).allSaudas;
+    state = state.copyWith(
+      isThirdPartyBill: all.any((s) => s.thirdPartyId == party.id),
+      isDetecting: false,
+    );
+  }
 
   void setSides(Set<BillSide> sides) {
     if (sides.isNotEmpty) state = state.copyWith(sides: sides);
   }
 
   BillLine lineFor(Sauda sauda) {
-    final side = sideOfParty(sauda, state.party!.id, state.sides)!;
+    final side = sideOfParty(sauda, state.party!.id, state.effectiveSides)!;
     return BillLine.fromSauda(sauda, side);
   }
 
@@ -101,7 +131,7 @@ class BillDraftViewModel extends StateNotifier<BillDraftState> {
 
   Future<bool> generate() async {
     final party = state.party;
-    if (party == null || state.sides.isEmpty) return false;
+    if (party == null || state.effectiveSides.isEmpty) return false;
 
     state = state.copyWith(isGenerating: true, errorMessage: null);
 
@@ -118,11 +148,12 @@ class BillDraftViewModel extends StateNotifier<BillDraftState> {
     }
 
     final all = saudasState.allSaudas;
-    final partySaudas = matchSaudas(all, partyId: party.id, sides: state.sides);
+    final partySaudas =
+        matchSaudas(all, partyId: party.id, sides: state.effectiveSides);
     final inRange = matchSaudas(
       all,
       partyId: party.id,
-      sides: state.sides,
+      sides: state.effectiveSides,
       range: state.dateRange,
     );
 

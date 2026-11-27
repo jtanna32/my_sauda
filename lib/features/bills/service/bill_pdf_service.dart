@@ -9,42 +9,56 @@ const _orange = PdfColor.fromInt(0xFFED7D31);
 const _rowsPerPage = 10;
 const _greeting = 'Shree Ganeshay Namah';
 
-class _Col {
+class BillPdfColumn {
+  final String key;
   final String header;
   final double width;
   final pw.Alignment align;
   final String Function(BillLine line, Bill bill, int number) value;
 
-  const _Col(this.header, this.width, this.align, this.value);
+  const BillPdfColumn(
+      this.key, this.header, this.width, this.align, this.value);
 }
 
-String _buyerOf(BillLine l, Bill b) =>
-    l.side == BillSide.buyer ? b.partyName : l.counterParty;
-
-String _sellerOf(BillLine l, Bill b) =>
-    l.side == BillSide.seller ? b.partyName : l.counterParty;
+String _rateText(BillLine l) {
+  final rate = l.numericSaleRate;
+  if (rate != null) return formatBillAmount(BillCalculator.ratePerTon(rate));
+  final text = l.saleRate ?? '';
+  return text.isEmpty ? '-' : text;
+}
 
 // Column order and widths follow the broker's printed bill; widths add up to the A4 content width.
-final List<_Col> _cols = [
-  _Col('No.', 26, pw.Alignment.topCenter, (l, b, n) => '$n'),
-  _Col('Date', 48, pw.Alignment.topCenter,
-      (l, b, n) => formatBillDateDashed(l.date)),
-  _Col('Item', 58, pw.Alignment.topCenter,
-      (l, b, n) => l.itemName.toUpperCase()),
-  _Col('Weight\n(ton)', 46, pw.Alignment.topLeft,
-      (l, b, n) => l.quantityTons.toStringAsFixed(3)),
-  _Col('Rate', 52, pw.Alignment.topLeft, (l, b, n) {
-    final rate = l.numericSaleRate;
-    if (rate != null) return formatBillAmount(BillCalculator.ratePerTon(rate));
-    final text = l.saleRate ?? '';
-    return text.isEmpty ? '-' : text;
-  }),
-  _Col('Buyer', 96, pw.Alignment.topLeft, (l, b, n) => _buyerOf(l, b)),
-  _Col('Seller', 86, pw.Alignment.topCenter, (l, b, n) => _sellerOf(l, b)),
-  _Col('Brokerage', 62, pw.Alignment.topCenter,
-      (l, b, n) => formatBillAmount(l.brokerageAmount)),
-  _Col('Broker\nName', 71, pw.Alignment.topCenter, (l, b, n) => b.firm.name),
-];
+// A third-party bill gets one extra column, so the other widths shrink to keep the same total.
+List<BillPdfColumn> pdfColumnsFor(Bill bill) {
+  final third = bill.isThirdPartyBill;
+  return [
+    BillPdfColumn('no', 'No.', third ? 24 : 26, pw.Alignment.topCenter,
+        (l, b, n) => '$n'),
+    BillPdfColumn('date', 'Date', 48, pw.Alignment.topCenter,
+        (l, b, n) => formatBillDateDashed(l.date)),
+    BillPdfColumn('item', 'Item', 58, pw.Alignment.topCenter,
+        (l, b, n) => l.itemName.toUpperCase()),
+    BillPdfColumn('weight', 'Weight\n(ton)', third ? 42 : 46,
+        pw.Alignment.topLeft, (l, b, n) => l.quantityTons.toStringAsFixed(3)),
+    BillPdfColumn('rate', 'Rate', third ? 50 : 52, pw.Alignment.topLeft,
+        (l, b, n) => _rateText(l)),
+    BillPdfColumn('buyer', 'Buyer', third ? 72 : 96, pw.Alignment.topLeft,
+        (l, b, n) => l.buyerName),
+    BillPdfColumn('seller', 'Seller', third ? 64 : 86, pw.Alignment.topCenter,
+        (l, b, n) => l.sellerName),
+    if (third)
+      BillPdfColumn('thirdParty', 'Third Party', 64, pw.Alignment.topCenter,
+          (l, b, n) => l.thirdPartyName),
+    BillPdfColumn(
+        'brokerage',
+        'Brokerage',
+        third ? 56 : 62,
+        pw.Alignment.topCenter,
+        (l, b, n) => formatBillAmount(l.brokerageAmount)),
+    BillPdfColumn('broker', 'Broker\nName', third ? 67 : 71,
+        pw.Alignment.topCenter, (l, b, n) => b.firm.name),
+  ];
+}
 
 class BillPdfService {
   Future<Uint8List> build(Bill bill) async {
@@ -59,6 +73,7 @@ class BillPdfService {
         pw.TextStyle(font: serifBold, fontSize: 12, color: _orange);
     final cellStyle = pw.TextStyle(font: sans, fontSize: 8);
 
+    final cols = pdfColumnsFor(bill);
     final pageCount = (bill.lines.length / _rowsPerPage).ceil();
     for (var page = 0; page < pageCount; page++) {
       final start = page * _rowsPerPage;
@@ -87,8 +102,8 @@ class BillPdfService {
                     ),
                   ),
                 _partyBlock(bill, serifStyle),
-                _table(bill, start, end, serifBoldStyle, cellStyle),
-                if (isLast) _totalRow(bill, serifBoldStyle, sansBold),
+                _table(bill, cols, start, end, serifBoldStyle, cellStyle),
+                if (isLast) _totalRow(bill, cols, serifBoldStyle, sansBold),
                 _bankBlock(bill, serifBoldStyle),
               ],
             ),
@@ -201,6 +216,7 @@ class BillPdfService {
 
   pw.Widget _table(
     Bill bill,
+    List<BillPdfColumn> cols,
     int start,
     int end,
     pw.TextStyle headerStyle,
@@ -216,14 +232,14 @@ class BillPdfService {
           verticalInside: pw.BorderSide(width: 0.5),
         ),
         columnWidths: {
-          for (var i = 0; i < _cols.length; i++)
-            i: pw.FixedColumnWidth(_cols[i].width),
+          for (var i = 0; i < cols.length; i++)
+            i: pw.FixedColumnWidth(cols[i].width),
         },
         children: [
           pw.TableRow(
             decoration: const pw.BoxDecoration(color: _orange),
             children: [
-              for (final c in _cols)
+              for (final c in cols)
                 pw.Container(
                   alignment: pw.Alignment.center,
                   padding: const pw.EdgeInsets.symmetric(vertical: 4),
@@ -241,7 +257,7 @@ class BillPdfService {
           for (var i = start; i < end; i++)
             pw.TableRow(
               children: [
-                for (final c in _cols)
+                for (final c in cols)
                   pw.Container(
                     alignment: c.align,
                     padding: const pw.EdgeInsets.all(3),
@@ -262,9 +278,19 @@ class BillPdfService {
     );
   }
 
-  pw.Widget _totalRow(Bill bill, pw.TextStyle labelStyle, pw.Font amountFont) {
+  pw.Widget _totalRow(
+    Bill bill,
+    List<BillPdfColumn> cols,
+    pw.TextStyle labelStyle,
+    pw.Font amountFont,
+  ) {
+    int at(String key) => cols.indexWhere((c) => c.key == key);
     double width(int from, int to) =>
-        _cols.sublist(from, to).fold<double>(0, (a, c) => a + c.width);
+        cols.sublist(from, to).fold<double>(0, (a, c) => a + c.width);
+
+    // Pan sits under the columns before Seller, "Total" under Seller (and Third Party), the amount under Brokerage.
+    final sellerAt = at('seller');
+    final brokerageAt = at('brokerage');
 
     pw.Widget cell(double w, pw.Widget child, {bool right = true}) {
       return pw.Container(
@@ -287,24 +313,24 @@ class BillPdfService {
       child: pw.Row(
         children: [
           cell(
-            width(0, 6),
+            width(0, sellerAt),
             pw.Text(pan.isEmpty ? '' : 'Pan No.: $pan', style: labelStyle),
           ),
           cell(
-            _cols[6].width,
+            width(sellerAt, brokerageAt),
             pw.Center(
               child: pw.Text('Total', style: labelStyle.copyWith(fontSize: 14)),
             ),
           ),
           cell(
-            _cols[7].width,
+            cols[brokerageAt].width,
             pw.Text(
               formatBillAmount(bill.totals.totalBrokerage),
               textAlign: pw.TextAlign.center,
               style: pw.TextStyle(font: amountFont, fontSize: 9),
             ),
           ),
-          cell(_cols[8].width, pw.SizedBox(), right: false),
+          cell(cols[at('broker')].width, pw.SizedBox(), right: false),
         ],
       ),
     );

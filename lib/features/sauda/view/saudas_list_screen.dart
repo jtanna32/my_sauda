@@ -439,6 +439,18 @@ class _SaudaCard extends StatelessWidget {
                   ),
                 ],
               ),
+              if (sauda.hasThirdParty) ...[
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: _PartyChip(
+                    label: 'Third Party',
+                    name: sauda.thirdPartyName ?? sauda.thirdPartyId!,
+                    code: sauda.thirdPartyCode,
+                    brokerage: sauda.thirdPartySideBrokerage,
+                  ),
+                ),
+              ],
             ],
           ),
         ),

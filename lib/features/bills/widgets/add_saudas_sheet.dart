@@ -76,7 +76,7 @@ class _AddSaudasContentState extends State<_AddSaudasContent> {
                           '${sauda.saudaNumber} · ${formatBillDate(sauda.saudaDate)}',
                         ),
                         subtitle: Text(
-                          '${line.itemName} · ${formatBillNumber(line.quantityQuintals)} Qtl · ${line.counterParty}',
+                          '${line.itemName} · ${formatBillNumber(line.quantityQuintals)} Qtl · ${line.partiesSummary}',
                         ),
                       );
                     },

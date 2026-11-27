@@ -46,12 +46,13 @@ class SaudasState {
   double get totalBrokerage => BillCalculator.round2(
       saudas.fold<double>(0, (sum, s) => sum + _brokerageOf(s)));
 
-  // With a party filter only that party's side counts; with only a buyer or seller filter, that side; otherwise both sides.
+  // With a party filter only that party's side counts; with only a buyer or seller filter, that side; otherwise every side.
   double _brokerageOf(Sauda s) {
     final party = partyFilter;
     if (party != null) {
       if (s.buyerPartyId == party.id) return s.buyerSideBrokerage;
       if (s.sellerPartyId == party.id) return s.sellerSideBrokerage;
+      if (s.thirdPartyId == party.id) return s.thirdPartySideBrokerage;
       return 0;
     }
     if (buyerFilter != null && sellerFilter == null) {
@@ -60,7 +61,9 @@ class SaudasState {
     if (sellerFilter != null && buyerFilter == null) {
       return s.sellerSideBrokerage;
     }
-    return s.buyerSideBrokerage + s.sellerSideBrokerage;
+    return s.buyerSideBrokerage +
+        s.sellerSideBrokerage +
+        s.thirdPartySideBrokerage;
   }
 
   int get activeFilterCount =>
@@ -163,7 +166,8 @@ class SaudasViewModel extends StateNotifier<SaudasState> {
       }
       if (party != null &&
           s.buyerPartyId != party.id &&
-          s.sellerPartyId != party.id) {
+          s.sellerPartyId != party.id &&
+          s.thirdPartyId != party.id) {
         return false;
       }
       if (buyer != null && s.buyerPartyId != buyer.id) return false;
@@ -240,6 +244,8 @@ class SaudasViewModel extends StateNotifier<SaudasState> {
     required double buyerSideBrokerage,
     required String sellerPartyId,
     required double sellerSideBrokerage,
+    String? thirdPartyId,
+    double thirdPartySideBrokerage = 0,
     String? quantityRemarks,
     String? specification,
     String? loadingCondition,
@@ -263,6 +269,8 @@ class SaudasViewModel extends StateNotifier<SaudasState> {
         buyerSideBrokerage: buyerSideBrokerage,
         sellerPartyId: sellerPartyId,
         sellerSideBrokerage: sellerSideBrokerage,
+        thirdPartyId: thirdPartyId,
+        thirdPartySideBrokerage: thirdPartySideBrokerage,
         quantityRemarks: quantityRemarks,
         specification: specification,
         loadingCondition: loadingCondition,
@@ -294,6 +302,8 @@ class SaudasViewModel extends StateNotifier<SaudasState> {
     required double buyerSideBrokerage,
     required String sellerPartyId,
     required double sellerSideBrokerage,
+    String? thirdPartyId,
+    double thirdPartySideBrokerage = 0,
     String? quantityRemarks,
     String? specification,
     String? loadingCondition,
@@ -318,6 +328,8 @@ class SaudasViewModel extends StateNotifier<SaudasState> {
         buyerSideBrokerage: buyerSideBrokerage,
         sellerPartyId: sellerPartyId,
         sellerSideBrokerage: sellerSideBrokerage,
+        thirdPartyId: thirdPartyId,
+        thirdPartySideBrokerage: thirdPartySideBrokerage,
         quantityRemarks: quantityRemarks,
         specification: specification,
         loadingCondition: loadingCondition,

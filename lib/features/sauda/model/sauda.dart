@@ -51,6 +51,17 @@ class Sauda {
   final double? sellerBrokerageRate;
   final double sellerSideBrokerage;
 
+  // Optional co-broker who pays the whole brokerage instead of the buyer and seller.
+  final String? thirdPartyId;
+  final String? thirdPartyName;
+  final String? thirdPartyCode;
+  final String? thirdPartyGstin;
+  final String? thirdPartyAddress;
+  final String? thirdPartyCity;
+  final String? thirdPartyState;
+  final double? thirdPartyBrokerageRate;
+  final double thirdPartySideBrokerage;
+
   final String? quantityRemarks;
   final String? specification;
   final String? loadingCondition;
@@ -94,6 +105,15 @@ class Sauda {
     this.sellerPartyState,
     this.sellerBrokerageRate,
     required this.sellerSideBrokerage,
+    this.thirdPartyId,
+    this.thirdPartyName,
+    this.thirdPartyCode,
+    this.thirdPartyGstin,
+    this.thirdPartyAddress,
+    this.thirdPartyCity,
+    this.thirdPartyState,
+    this.thirdPartyBrokerageRate,
+    this.thirdPartySideBrokerage = 0,
     this.quantityRemarks,
     this.specification,
     this.loadingCondition,
@@ -105,6 +125,8 @@ class Sauda {
     this.updatedAt,
   });
 
+  bool get hasThirdParty => thirdPartyId != null;
+
   double? get numericRate => parseNumericRate(ratePerQuintal);
 
   String get rateDisplay => numericRate == null
@@ -114,6 +136,7 @@ class Sauda {
   factory Sauda.fromJson(Map<String, dynamic> json) {
     final buyer = json['buyer_party'] as Map<String, dynamic>?;
     final seller = json['seller_party'] as Map<String, dynamic>?;
+    final third = json['third_party'] as Map<String, dynamic>?;
     final item = json['item'] as Map<String, dynamic>?;
     final unit = json['unit'] as Map<String, dynamic>?;
 
@@ -154,6 +177,18 @@ class Sauda {
           ? (seller!['brokerage_rate'] as num).toDouble()
           : null,
       sellerSideBrokerage: (json['seller_side_brokerage'] as num).toDouble(),
+      thirdPartyId: json['third_party_id'],
+      thirdPartyName: third?['party_name'],
+      thirdPartyCode: third?['party_code'],
+      thirdPartyGstin: third?['pan_gstin'],
+      thirdPartyAddress: third?['delivery_address'],
+      thirdPartyCity: third?['city'],
+      thirdPartyState: third?['state'],
+      thirdPartyBrokerageRate: third?['brokerage_rate'] != null
+          ? (third!['brokerage_rate'] as num).toDouble()
+          : null,
+      thirdPartySideBrokerage:
+          (json['third_party_side_brokerage'] as num?)?.toDouble() ?? 0,
       quantityRemarks: json['quantity_remarks'],
       specification: json['specification'],
       loadingCondition: json['loading_condition'],
@@ -199,6 +234,15 @@ class Sauda {
     String? sellerPartyState,
     double? sellerBrokerageRate,
     double? sellerSideBrokerage,
+    String? thirdPartyId,
+    String? thirdPartyName,
+    String? thirdPartyCode,
+    String? thirdPartyGstin,
+    String? thirdPartyAddress,
+    String? thirdPartyCity,
+    String? thirdPartyState,
+    double? thirdPartyBrokerageRate,
+    double? thirdPartySideBrokerage,
     String? quantityRemarks,
     String? specification,
     String? loadingCondition,
@@ -240,6 +284,17 @@ class Sauda {
       sellerPartyState: sellerPartyState ?? this.sellerPartyState,
       sellerBrokerageRate: sellerBrokerageRate ?? this.sellerBrokerageRate,
       sellerSideBrokerage: sellerSideBrokerage ?? this.sellerSideBrokerage,
+      thirdPartyId: thirdPartyId ?? this.thirdPartyId,
+      thirdPartyName: thirdPartyName ?? this.thirdPartyName,
+      thirdPartyCode: thirdPartyCode ?? this.thirdPartyCode,
+      thirdPartyGstin: thirdPartyGstin ?? this.thirdPartyGstin,
+      thirdPartyAddress: thirdPartyAddress ?? this.thirdPartyAddress,
+      thirdPartyCity: thirdPartyCity ?? this.thirdPartyCity,
+      thirdPartyState: thirdPartyState ?? this.thirdPartyState,
+      thirdPartyBrokerageRate:
+          thirdPartyBrokerageRate ?? this.thirdPartyBrokerageRate,
+      thirdPartySideBrokerage:
+          thirdPartySideBrokerage ?? this.thirdPartySideBrokerage,
       quantityRemarks: quantityRemarks ?? this.quantityRemarks,
       specification: specification ?? this.specification,
       loadingCondition: loadingCondition ?? this.loadingCondition,

@@ -5,6 +5,7 @@ import 'package:my_sauda/features/parties/model/party.dart';
 class NewSaudaPreset {
   final Party? buyer;
   final Party? seller;
+  final Party? thirdParty;
 
-  const NewSaudaPreset({this.buyer, this.seller});
+  const NewSaudaPreset({this.buyer, this.seller, this.thirdParty});
 }

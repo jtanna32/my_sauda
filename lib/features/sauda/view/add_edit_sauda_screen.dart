@@ -5,6 +5,7 @@ import 'package:my_sauda/core/theme/app_theme.dart';
 import 'package:my_sauda/core/utils/image_share_helper.dart';
 import 'package:my_sauda/core/utils/widget_image.dart';
 import 'package:my_sauda/core/widgets/suggestion_picker_dialog.dart';
+import 'package:my_sauda/features/bills/model/bill_calculator.dart';
 import 'package:my_sauda/features/parties/model/party.dart';
 import 'package:my_sauda/features/sauda/model/item.dart';
 import 'package:my_sauda/features/sauda/model/new_sauda_preset.dart';
@@ -54,6 +55,12 @@ class _AddEditSaudaScreenState extends ConsumerState<AddEditSaudaScreen> {
   final _sellerBrokerageRateController = TextEditingController();
   final _sellerSideBrokerageController = TextEditingController();
 
+  // Third party (co-broker) who pays the whole brokerage instead of buyer and seller
+  bool _hasThirdParty = false;
+  Party? _selectedThirdParty;
+  final _thirdBrokerageRateController = TextEditingController();
+  final _thirdSideBrokerageController = TextEditingController();
+
   // Remarks & Conditions
   final _quantityRemarksController = TextEditingController();
   final _specificationController = TextEditingController();
@@ -73,6 +80,7 @@ class _AddEditSaudaScreenState extends ConsumerState<AddEditSaudaScreen> {
 
   bool get _buyerLocked => widget.preset?.buyer != null;
   bool get _sellerLocked => widget.preset?.seller != null;
+  bool get _thirdLocked => widget.preset?.thirdParty != null;
 
   @override
   void initState() {
@@ -103,6 +111,7 @@ class _AddEditSaudaScreenState extends ConsumerState<AddEditSaudaScreen> {
     if (preset == null || !mounted) return;
     final buyer = preset.buyer;
     final seller = preset.seller;
+    final third = preset.thirdParty;
 
     if (buyer != null) {
       _selectedBuyerParty = buyer;
@@ -118,7 +127,24 @@ class _AddEditSaudaScreenState extends ConsumerState<AddEditSaudaScreen> {
             seller.brokerageRate!.toStringAsFixed(2);
       }
     }
+    if (third != null) {
+      _hasThirdParty = true;
+      _selectedThirdParty = third;
+      _buyerBrokerageRateController.text = '0';
+      _sellerBrokerageRateController.text = '0';
+      if (third.brokerageRate != null) {
+        _thirdBrokerageRateController.text =
+            third.brokerageRate!.toStringAsFixed(2);
+      }
+    }
     _recalculateBrokerage();
+  }
+
+  // Only amounts are stored on a sauda, so the rate shown when editing is worked back from the saved amount.
+  String _rateFromSaved(double amount, double quintals, double? fallback) {
+    if (quintals <= 0) return fallback?.toString() ?? '';
+    final fixed = (amount / quintals).toStringAsFixed(4);
+    return fixed.replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '');
   }
 
   void _initializeForEdit() {
@@ -130,11 +156,19 @@ class _AddEditSaudaScreenState extends ConsumerState<AddEditSaudaScreen> {
     _bagTypeController.text = s.bagType ?? '';
     _numberOfBagsController.text = s.numberOfBags?.toString() ?? '';
     _rateController.text = s.ratePerQuintal;
-    _buyerBrokerageRateController.text = s.buyerBrokerageRate?.toString() ?? '';
+    final quintals = BillCalculator.toQuintals(s.quantity, s.unitName);
+    _buyerBrokerageRateController.text =
+        _rateFromSaved(s.buyerSideBrokerage, quintals, s.buyerBrokerageRate);
     _buyerSideBrokerageController.text = s.buyerSideBrokerage.toString();
     _sellerBrokerageRateController.text =
-        s.sellerBrokerageRate?.toString() ?? '';
+        _rateFromSaved(s.sellerSideBrokerage, quintals, s.sellerBrokerageRate);
     _sellerSideBrokerageController.text = s.sellerSideBrokerage.toString();
+    _hasThirdParty = s.hasThirdParty;
+    _thirdBrokerageRateController.text = s.hasThirdParty
+        ? _rateFromSaved(
+            s.thirdPartySideBrokerage, quintals, s.thirdPartyBrokerageRate)
+        : '';
+    _thirdSideBrokerageController.text = s.thirdPartySideBrokerage.toString();
     _quantityRemarksController.text = s.quantityRemarks ?? '';
     _specificationController.text = s.specification ?? '';
     _loadingConditionController.text = s.loadingCondition ?? '';
@@ -192,6 +226,22 @@ class _AddEditSaudaScreenState extends ConsumerState<AddEditSaudaScreen> {
       );
     }
 
+    if (s.thirdPartyName != null) {
+      _selectedThirdParty = Party(
+        id: s.thirdPartyId!,
+        userId: '',
+        partyCode: s.thirdPartyCode ?? '',
+        panGstin: s.thirdPartyGstin,
+        deliveryAddress: s.thirdPartyAddress,
+        partyName: s.thirdPartyName!,
+        brokerageRate: s.thirdPartyBrokerageRate,
+        city: s.thirdPartyCity ?? '',
+        state: s.thirdPartyState ?? '',
+        createdAt: DateTime.now(),
+        updatedAt: DateTime.now(),
+      );
+    }
+
     _initialized = true;
     setState(() {});
   }
@@ -206,6 +256,8 @@ class _AddEditSaudaScreenState extends ConsumerState<AddEditSaudaScreen> {
     _buyerSideBrokerageController.dispose();
     _sellerBrokerageRateController.dispose();
     _sellerSideBrokerageController.dispose();
+    _thirdBrokerageRateController.dispose();
+    _thirdSideBrokerageController.dispose();
     _quantityRemarksController.dispose();
     _specificationController.dispose();
     _loadingConditionController.dispose();
@@ -242,6 +294,11 @@ class _AddEditSaudaScreenState extends ConsumerState<AddEditSaudaScreen> {
         (qtyInQuintals * buyerRate).toStringAsFixed(2);
     _sellerSideBrokerageController.text =
         (qtyInQuintals * sellerRate).toStringAsFixed(2);
+
+    final thirdRate = double.tryParse(_thirdBrokerageRateController.text) ?? 0;
+    _thirdSideBrokerageController.text = _hasThirdParty
+        ? (qtyInQuintals * thirdRate).toStringAsFixed(2)
+        : '0.00';
 
     setState(() {});
   }
@@ -293,7 +350,7 @@ class _AddEditSaudaScreenState extends ConsumerState<AddEditSaudaScreen> {
     if (party != null) {
       setState(() {
         _selectedBuyerParty = party;
-        if (party.brokerageRate != null) {
+        if (!_hasThirdParty && party.brokerageRate != null) {
           _buyerBrokerageRateController.text =
               party.brokerageRate!.toStringAsFixed(2);
         }
@@ -312,13 +369,56 @@ class _AddEditSaudaScreenState extends ConsumerState<AddEditSaudaScreen> {
     if (party != null) {
       setState(() {
         _selectedSellerParty = party;
-        if (party.brokerageRate != null) {
+        if (!_hasThirdParty && party.brokerageRate != null) {
           _sellerBrokerageRateController.text =
               party.brokerageRate!.toStringAsFixed(2);
         }
       });
       _recalculateBrokerage();
     }
+  }
+
+  Future<void> _pickThirdParty() async {
+    final party = await showPartyPicker(
+      context: context,
+      ref: ref,
+      title: 'Select Third Party',
+      allowAdd: true,
+    );
+    if (party != null) {
+      setState(() {
+        _selectedThirdParty = party;
+        if (party.brokerageRate != null) {
+          _thirdBrokerageRateController.text =
+              party.brokerageRate!.toStringAsFixed(2);
+        }
+      });
+      _recalculateBrokerage();
+    }
+  }
+
+  // With a third party the buyer and seller pay nothing, so their rates go to 0 (still editable).
+  void _onThirdPartyToggled(bool? checked) {
+    final on = checked ?? false;
+    setState(() {
+      _hasThirdParty = on;
+      if (on) {
+        _buyerBrokerageRateController.text = '0';
+        _sellerBrokerageRateController.text = '0';
+        final rate = _selectedThirdParty?.brokerageRate;
+        if (rate != null) {
+          _thirdBrokerageRateController.text = rate.toStringAsFixed(2);
+        }
+      } else {
+        _selectedThirdParty = null;
+        _thirdBrokerageRateController.clear();
+        _buyerBrokerageRateController.text =
+            _selectedBuyerParty?.brokerageRate?.toStringAsFixed(2) ?? '';
+        _sellerBrokerageRateController.text =
+            _selectedSellerParty?.brokerageRate?.toStringAsFixed(2) ?? '';
+      }
+    });
+    _recalculateBrokerage();
   }
 
   Future<void> _pickItem() async {
@@ -346,6 +446,18 @@ class _AddEditSaudaScreenState extends ConsumerState<AddEditSaudaScreen> {
       _showError('Please select a seller party.');
       return;
     }
+    if (_hasThirdParty) {
+      final third = _selectedThirdParty;
+      if (third == null) {
+        _showError('Please select a third party.');
+        return;
+      }
+      if (third.id == _selectedBuyerParty!.id ||
+          third.id == _selectedSellerParty!.id) {
+        _showError('Third party must be different from the buyer and the seller.');
+        return;
+      }
+    }
 
     final vm = ref.read(saudasViewModelProvider.notifier);
 
@@ -355,6 +467,10 @@ class _AddEditSaudaScreenState extends ConsumerState<AddEditSaudaScreen> {
         double.tryParse(_buyerSideBrokerageController.text.trim()) ?? 0;
     final sellerBrokerage =
         double.tryParse(_sellerSideBrokerageController.text.trim()) ?? 0;
+    final thirdBrokerage = _hasThirdParty
+        ? double.tryParse(_thirdSideBrokerageController.text.trim()) ?? 0
+        : 0.0;
+    final thirdPartyId = _hasThirdParty ? _selectedThirdParty!.id : null;
     final bags = double.tryParse(_numberOfBagsController.text.trim());
 
     final totalKg = _totalKg();
@@ -375,6 +491,8 @@ class _AddEditSaudaScreenState extends ConsumerState<AddEditSaudaScreen> {
         buyerSideBrokerage: buyerBrokerage,
         sellerPartyId: _selectedSellerParty!.id,
         sellerSideBrokerage: sellerBrokerage,
+        thirdPartyId: thirdPartyId,
+        thirdPartySideBrokerage: thirdBrokerage,
         quantityRemarks: _nullIfEmpty(_quantityRemarksController.text),
         specification: _nullIfEmpty(_specificationController.text),
         loadingCondition: _nullIfEmpty(_loadingConditionController.text),
@@ -397,6 +515,8 @@ class _AddEditSaudaScreenState extends ConsumerState<AddEditSaudaScreen> {
         buyerSideBrokerage: buyerBrokerage,
         sellerPartyId: _selectedSellerParty!.id,
         sellerSideBrokerage: sellerBrokerage,
+        thirdPartyId: thirdPartyId,
+        thirdPartySideBrokerage: thirdBrokerage,
         quantityRemarks: _nullIfEmpty(_quantityRemarksController.text),
         specification: _nullIfEmpty(_specificationController.text),
         loadingCondition: _nullIfEmpty(_loadingConditionController.text),
@@ -448,6 +568,9 @@ class _AddEditSaudaScreenState extends ConsumerState<AddEditSaudaScreen> {
           double.tryParse(_buyerBrokerageRateController.text.trim()) ?? 0,
       sellerBrokerageRate:
           double.tryParse(_sellerBrokerageRateController.text.trim()) ?? 0,
+      thirdPartyBrokerageRate: _hasThirdParty
+          ? double.tryParse(_thirdBrokerageRateController.text.trim()) ?? 0
+          : null,
     );
   }
 
@@ -496,6 +619,12 @@ class _AddEditSaudaScreenState extends ConsumerState<AddEditSaudaScreen> {
         value: _selectedSellerParty?.partyName ?? '-',
         details: _partyDetails(_selectedSellerParty),
       ),
+      if (_hasThirdParty && _selectedThirdParty != null)
+        ShareRow(
+          label: 'Third Party',
+          value: _selectedThirdParty!.partyName,
+          details: _partyDetails(_selectedThirdParty),
+        ),
     ];
 
     void addIfFilled(String label, TextEditingController controller) {
@@ -915,6 +1044,64 @@ class _AddEditSaudaScreenState extends ConsumerState<AddEditSaudaScreen> {
                   ),
                 ],
               ),
+
+              // ── Third Party (optional) ────────────────────
+              const SizedBox(height: 8),
+              CheckboxListTile(
+                value: _hasThirdParty,
+                onChanged: _thirdLocked ? null : _onThirdPartyToggled,
+                title: const Text('Brokerage collected from a third party'),
+                subtitle: const Text('Buyer and seller brokerage becomes 0'),
+                activeColor: AppTheme.primaryColor,
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+              ),
+
+              if (_hasThirdParty) ...[
+                _sectionHeader('Third Party'),
+                _pickerField(
+                  label: 'Third Party *',
+                  value: _selectedThirdParty?.partyName,
+                  onTap: _thirdLocked ? null : _pickThirdParty,
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: TextFormField(
+                        controller: _thirdBrokerageRateController,
+                        decoration: const InputDecoration(
+                            labelText: 'Third Party Brokerage Rate (₹/qtl)'),
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        onChanged: (_) => _recalculateBrokerage(),
+                        validator: (v) {
+                          if (v != null &&
+                              v.trim().isNotEmpty &&
+                              double.tryParse(v.trim()) == null) {
+                            return 'Invalid';
+                          }
+                          return null;
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: TextFormField(
+                        controller: _thirdSideBrokerageController,
+                        decoration: InputDecoration(
+                          labelText: 'Third Party Brokerage (₹)',
+                          filled: true,
+                          fillColor:
+                              AppTheme.primaryColor.withValues(alpha: 0.05),
+                        ),
+                        readOnly: true,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
 
               // ── Remarks & Conditions ──────────────────────
               _sectionHeader('Remarks & Conditions'),

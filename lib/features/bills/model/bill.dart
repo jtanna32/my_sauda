@@ -3,24 +3,40 @@ import 'bill_calculator.dart';
 import 'bill_firm.dart';
 import 'bill_format.dart';
 
-enum BillSide { buyer, seller }
+// `third` is the role in a third-party bill, where a co-broker pays the whole brokerage.
+enum BillSide { buyer, seller, third }
 
 BillSide? _sideFromName(String? name) => switch (name) {
       'buyer' => BillSide.buyer,
       'seller' => BillSide.seller,
+      'third' => BillSide.third,
       _ => null,
     };
 
 extension BillSideX on BillSide {
-  String get label => this == BillSide.buyer ? 'Buyer' : 'Seller';
+  String get label => switch (this) {
+        BillSide.buyer => 'Buyer',
+        BillSide.seller => 'Seller',
+        BillSide.third => 'Third Party',
+      };
 
-  BillSide get opposite =>
-      this == BillSide.buyer ? BillSide.seller : BillSide.buyer;
+  String get counterPartyLabel => switch (this) {
+        BillSide.buyer => 'Seller',
+        BillSide.seller => 'Buyer',
+        BillSide.third => 'Buyer / Seller',
+      };
 
-  String get counterPartyLabel => opposite.label;
+  String partyIdOf(Sauda s) => switch (this) {
+        BillSide.buyer => s.buyerPartyId,
+        BillSide.seller => s.sellerPartyId,
+        BillSide.third => s.thirdPartyId ?? '',
+      };
 
-  String partyIdOf(Sauda s) =>
-      this == BillSide.buyer ? s.buyerPartyId : s.sellerPartyId;
+  double savedBrokerageOf(Sauda s) => switch (this) {
+        BillSide.buyer => s.buyerSideBrokerage,
+        BillSide.seller => s.sellerSideBrokerage,
+        BillSide.third => s.thirdPartySideBrokerage,
+      };
 }
 
 // Bills saved before the rate became text stored it as a number under another key.
@@ -37,6 +53,10 @@ class BillLine {
   final String saudaNumber;
   final String itemName;
   final String counterParty;
+  // Names as they were on the sauda, so the PDF can fill its Buyer/Seller/Third Party columns.
+  final String buyerName;
+  final String sellerName;
+  final String thirdPartyName;
   final double quantityQuintals;
   // Free text as typed on the sauda; only a plain number is ever converted.
   final String? saleRate;
@@ -51,15 +71,21 @@ class BillLine {
     required this.saudaNumber,
     required this.itemName,
     required this.counterParty,
+    this.buyerName = '',
+    this.sellerName = '',
+    this.thirdPartyName = '',
     required this.quantityQuintals,
     this.saleRate,
     required this.brokerageRatePerQuintal,
     this.savedAmount,
   });
 
+  // The amount comes from what was saved on the sauda for this side; the rate shown is worked back from it.
   factory BillLine.fromSauda(Sauda s, BillSide side) {
-    final isBuyer = side == BillSide.buyer;
-    final rate = isBuyer ? s.buyerBrokerageRate : s.sellerBrokerageRate;
+    final buyer = s.buyerPartyName ?? '';
+    final seller = s.sellerPartyName ?? '';
+    final quintals = BillCalculator.toQuintals(s.quantity, s.unitName);
+    final amount = side.savedBrokerageOf(s);
     return BillLine(
       id: s.id,
       saudaId: s.id,
@@ -67,25 +93,43 @@ class BillLine {
       date: s.saudaDate,
       saudaNumber: s.saudaNumber,
       itemName: s.itemName ?? '',
-      counterParty: (isBuyer ? s.sellerPartyName : s.buyerPartyName) ?? '',
-      quantityQuintals: BillCalculator.toQuintals(s.quantity, s.unitName),
+      counterParty: switch (side) {
+        BillSide.buyer => seller,
+        BillSide.seller => buyer,
+        BillSide.third => '$buyer / $seller',
+      },
+      buyerName: buyer,
+      sellerName: seller,
+      thirdPartyName: s.thirdPartyName ?? '',
+      quantityQuintals: quintals,
       saleRate: s.ratePerQuintal.isEmpty ? null : s.ratePerQuintal,
-      brokerageRatePerQuintal: rate ?? 0,
+      brokerageRatePerQuintal: quintals > 0 ? amount / quintals : 0,
+      savedAmount: amount,
     );
   }
 
   factory BillLine.fromJson(
     Map<String, dynamic> json, {
     BillSide fallbackSide = BillSide.buyer,
+    String billPartyName = '',
   }) {
+    final side = _sideFromName(json['side'] as String?) ?? fallbackSide;
+    final counterParty = json['counter_party'] as String? ?? '';
+    // Rows saved before the names were stored only know the billed party and the other side.
+    final isBuyer = side == BillSide.buyer;
     return BillLine(
       id: json['id'] as String,
       saudaId: json['sauda_id'] as String?,
-      side: _sideFromName(json['side'] as String?) ?? fallbackSide,
+      side: side,
       date: DateTime.parse(json['date'] as String),
       saudaNumber: json['sauda_number'] as String? ?? '',
       itemName: json['item_name'] as String? ?? '',
-      counterParty: json['counter_party'] as String? ?? '',
+      counterParty: counterParty,
+      buyerName: json['buyer_name'] as String? ??
+          (isBuyer ? billPartyName : counterParty),
+      sellerName: json['seller_name'] as String? ??
+          (isBuyer ? counterParty : billPartyName),
+      thirdPartyName: json['third_party_name'] as String? ?? '',
       quantityQuintals: (json['quantity_quintals'] as num).toDouble(),
       saleRate: json['sale_rate'] as String? ??
           _legacyRate(json['sale_rate_per_quintal']),
@@ -103,6 +147,9 @@ class BillLine {
         'sauda_number': saudaNumber,
         'item_name': itemName,
         'counter_party': counterParty,
+        'buyer_name': buyerName,
+        'seller_name': sellerName,
+        'third_party_name': thirdPartyName,
         'quantity_quintals': quantityQuintals,
         'sale_rate': saleRate,
         'brokerage_rate_per_quintal': brokerageRatePerQuintal,
@@ -121,7 +168,25 @@ class BillLine {
       savedAmount ??
       BillCalculator.amount(quantityQuintals, brokerageRatePerQuintal);
 
-  bool get hasRateWarning => brokerageRatePerQuintal <= 0;
+  // A buyer/seller row is 0 on purpose when a third party pays the brokerage.
+  bool get isCoveredByThirdParty =>
+      side != BillSide.third && thirdPartyName.isNotEmpty;
+
+  bool get hasRateWarning =>
+      brokerageRatePerQuintal <= 0 && !isCoveredByThirdParty;
+
+  // Who else was on the sauda, from the point of view of the billed party.
+  String get partiesSummary => switch (side) {
+        BillSide.buyer => [
+            'Seller: $sellerName',
+            if (thirdPartyName.isNotEmpty) 'Third Party: $thirdPartyName',
+          ].join(' · '),
+        BillSide.seller => [
+            'Buyer: $buyerName',
+            if (thirdPartyName.isNotEmpty) 'Third Party: $thirdPartyName',
+          ].join(' · '),
+        BillSide.third => 'Buyer: $buyerName · Seller: $sellerName',
+      };
 
   bool matchesQuery(String query) {
     final q = query.trim().toLowerCase();
@@ -129,6 +194,7 @@ class BillLine {
     return saudaNumber.toLowerCase().contains(q) ||
         itemName.toLowerCase().contains(q) ||
         counterParty.toLowerCase().contains(q) ||
+        thirdPartyName.toLowerCase().contains(q) ||
         formatBillDate(date).contains(q);
   }
 
@@ -140,6 +206,9 @@ class BillLine {
         saudaNumber: saudaNumber,
         itemName: itemName,
         counterParty: counterParty,
+        buyerName: buyerName,
+        sellerName: sellerName,
+        thirdPartyName: thirdPartyName,
         quantityQuintals: quantityQuintals,
         saleRate: saleRate,
         brokerageRatePerQuintal: rate,
@@ -153,6 +222,9 @@ class BillLine {
         saudaNumber: saudaNumber,
         itemName: itemName,
         counterParty: counterParty,
+        buyerName: buyerName,
+        sellerName: sellerName,
+        thirdPartyName: thirdPartyName,
         quantityQuintals: quantityQuintals,
         saleRate: saleRate,
         brokerageRatePerQuintal: brokerageRatePerQuintal,
@@ -269,6 +341,7 @@ class Bill {
         .map((e) => BillLine.fromJson(
               e as Map<String, dynamic>,
               fallbackSide: legacySide ?? BillSide.buyer,
+              billPartyName: json['party_name'] as String? ?? '',
             ))
         .toList();
     final totals = json['totals'] != null
@@ -317,6 +390,8 @@ class Bill {
       };
 
   // Name shown to the user when printing or sharing, e.g. AGT_Foods_India_Pvt_Ltd_BILL-0001.
+  bool get isThirdPartyBill => lines.any((l) => l.side == BillSide.third);
+
   String get shareName {
     final party = partyName
         .replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), '_')

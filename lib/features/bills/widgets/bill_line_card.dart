@@ -65,7 +65,7 @@ class BillLineCard extends StatelessWidget {
             child: Text(
               line.counterParty.isEmpty
                   ? line.itemName
-                  : '${line.itemName} · ${line.side.counterPartyLabel}: ${line.counterParty}',
+                  : '${line.itemName} · ${line.partiesSummary}',
               style: textTheme.bodyMedium,
             ),
           ),
@@ -109,6 +109,16 @@ class BillLineCard extends StatelessWidget {
                           ),
                         ),
                       ],
+                    ),
+                  )
+                else if (line.isCoveredByThirdParty)
+                  Expanded(
+                    child: Text(
+                      'Collected from third party',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.grey.shade700,
+                      ),
                     ),
                   )
                 else

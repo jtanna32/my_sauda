@@ -96,7 +96,9 @@ class _BillPreviewScreenState extends ConsumerState<BillPreviewScreen> {
     final state = ref.read(billDraftViewModelProvider);
     final party = state.party!;
 
-    final side = await _chooseRole(state.sides);
+    final side = state.isThirdPartyBill
+        ? BillSide.third
+        : await _chooseRole(state.sides);
     if (side == null || !mounted) return;
 
     final created = await context.push<Sauda>(
@@ -104,6 +106,7 @@ class _BillPreviewScreenState extends ConsumerState<BillPreviewScreen> {
       extra: NewSaudaPreset(
         buyer: side == BillSide.buyer ? party : null,
         seller: side == BillSide.seller ? party : null,
+        thirdParty: side == BillSide.third ? party : null,
       ),
     );
     if (created != null && mounted) {
@@ -131,7 +134,7 @@ class _BillPreviewScreenState extends ConsumerState<BillPreviewScreen> {
                 style: Theme.of(sheetContext).textTheme.labelLarge,
               ),
               const SizedBox(height: 8),
-              for (final side in BillSide.values)
+              for (final side in BillSide.values.where(sides.contains))
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   title: Text(side.label),
@@ -144,9 +147,12 @@ class _BillPreviewScreenState extends ConsumerState<BillPreviewScreen> {
     );
   }
 
-  String _rolesText(Set<BillSide> sides) => sides.length == 2
-      ? 'as buyer & seller'
-      : 'as ${sides.first.label.toLowerCase()} only';
+  String _rolesText(Set<BillSide> sides) =>
+      sides.length == 1 && sides.first == BillSide.third
+          ? 'as third party'
+          : sides.length == 2
+              ? 'as buyer & seller'
+              : 'as ${sides.first.label.toLowerCase()} only';
 
   Future<void> _print() async {
     final firm = await showFirmPicker(context: context);
@@ -218,8 +224,8 @@ class _BillPreviewScreenState extends ConsumerState<BillPreviewScreen> {
                 const SizedBox(height: 2),
                 Text(
                   state.dateRange == null
-                      ? 'All saudas to date · ${_rolesText(state.sides)}'
-                      : '${formatBillDate(state.dateRange!.start)} - ${formatBillDate(state.dateRange!.end)} · ${_rolesText(state.sides)}',
+                      ? 'All saudas to date · ${_rolesText(state.effectiveSides)}'
+                      : '${formatBillDate(state.dateRange!.start)} - ${formatBillDate(state.dateRange!.end)} · ${_rolesText(state.effectiveSides)}',
                   style: Theme.of(context).textTheme.bodyMedium,
                 ),
                 const SizedBox(height: 10),
@@ -289,7 +295,7 @@ class _BillPreviewScreenState extends ConsumerState<BillPreviewScreen> {
                       padding: const EdgeInsets.all(24),
                       child: Text(
                         state.partySaudas.isEmpty
-                            ? 'No saudas found for this party ${_rolesText(state.sides)}.\nCreate a new sauda to bill it.'
+                            ? 'No saudas found for this party ${_rolesText(state.effectiveSides)}.\nCreate a new sauda to bill it.'
                             : 'No rows in this bill.\nAdd saudas or create a new one to continue.',
                         textAlign: TextAlign.center,
                       ),

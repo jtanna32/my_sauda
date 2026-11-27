@@ -13,7 +13,7 @@ class GenerateBillScreen extends ConsumerWidget {
   Future<void> _pickParty(BuildContext context, WidgetRef ref) async {
     final party = await showPartyPicker(context: context, ref: ref);
     if (party != null) {
-      ref.read(billDraftViewModelProvider.notifier).setParty(party);
+      await ref.read(billDraftViewModelProvider.notifier).setParty(party);
     }
   }
 
@@ -73,36 +73,51 @@ class GenerateBillScreen extends ConsumerWidget {
               onTap: () => _pickParty(context, ref),
             ),
             const SizedBox(height: 20),
-            _label(context, 'Include saudas where the party is'),
-            SizedBox(
-              width: double.infinity,
-              child: SegmentedButton<BillSide>(
-                multiSelectionEnabled: true,
-                showSelectedIcon: false,
-                segments: const [
-                  ButtonSegment(
-                    value: BillSide.buyer,
-                    label: Text('Buyer'),
+            if (state.isDetecting)
+              const Center(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(vertical: 8),
+                  child: SizedBox(
+                    height: 20,
+                    width: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
                   ),
-                  ButtonSegment(
-                    value: BillSide.seller,
-                    label: Text('Seller'),
-                  ),
-                ],
-                selected: state.sides,
-                onSelectionChanged: vm.setSides,
+                ),
+              )
+            else if (state.isThirdPartyBill)
+              _hint(
+                context,
+                'This party was added as a third party. The bill will list only the saudas where they are the third party.',
+              )
+            else ...[
+              _label(context, 'Include saudas where the party is'),
+              SizedBox(
+                width: double.infinity,
+                child: SegmentedButton<BillSide>(
+                  multiSelectionEnabled: true,
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(
+                      value: BillSide.buyer,
+                      label: Text('Buyer'),
+                    ),
+                    ButtonSegment(
+                      value: BillSide.seller,
+                      label: Text('Seller'),
+                    ),
+                  ],
+                  selected: state.sides,
+                  onSelectionChanged: vm.setSides,
+                ),
               ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              state.sides.length == 2
-                  ? 'Every sauda where the party is buyer or seller goes on one bill.'
-                  : 'Only saudas where the party is the ${state.sides.first.label.toLowerCase()}.',
-              style: Theme.of(context).textTheme.bodyMedium!.copyWith(
-                    fontSize: 12,
-                    color: Colors.grey.shade700,
-                  ),
-            ),
+              const SizedBox(height: 6),
+              _hint(
+                context,
+                state.sides.length == 2
+                    ? 'Every sauda where the party is buyer or seller goes on one bill.'
+                    : 'Only saudas where the party is the ${state.sides.first.label.toLowerCase()}.',
+              ),
+            ],
             const SizedBox(height: 20),
             _label(context, 'Date range (optional)'),
             _selectorTile(
@@ -136,6 +151,16 @@ class GenerateBillScreen extends ConsumerWidget {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _hint(BuildContext context, String text) {
+    return Text(
+      text,
+      style: Theme.of(context).textTheme.bodyMedium!.copyWith(
+            fontSize: 12,
+            color: Colors.grey.shade700,
+          ),
     );
   }
 
